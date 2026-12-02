@@ -225,7 +225,7 @@ fork(void)
 // An exited process remains in the zombie state
 // until its parent calls wait() to find out it exited.
 void
-exit(void)
+exit(int estado)
 {
   struct proc *curproc = myproc();
   struct proc *p;
@@ -248,6 +248,8 @@ exit(void)
   curproc->cwd = 0;
 
   acquire(&ptable.lock);
+
+  curproc->estado = estado;
 
   // Parent might be sleeping in wait().
   wakeup1(curproc->parent);
@@ -273,7 +275,7 @@ exit(void)
 // Wait for a child process to exit and return its pid.
 // Return -1 if this process has no children.
 int
-wait(void)
+wait(int *estado)
 {
   struct proc *p;
   int havekids, pid;
@@ -290,6 +292,8 @@ wait(void)
       if(p->state == ZOMBIE){
         // Found one.
         pid = p->pid;
+        if(estado != NULL)
+          *estado = p->estado;
         kfree(p->kstack);
         p->kstack = 0;
         freevm(p->pgdir, 0); // User zone deleted before
@@ -297,6 +301,7 @@ wait(void)
         p->parent = 0;
         p->name[0] = 0;
         p->killed = 0;
+        p->estado = 0;
         p->state = UNUSED;
         release(&ptable.lock);
         return pid;

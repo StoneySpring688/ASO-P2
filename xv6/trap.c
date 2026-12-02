@@ -1,3 +1,8 @@
+/*
+ * Alberto Zapata Mira, 54633511R, Ángel Luis Perales
+ * Eva María López Medina, 21061273N, Germán Vicente Tomás
+ */
+
 #include "types.h"
 #include "defs.h"
 #include "param.h"
@@ -38,11 +43,11 @@ trap(struct trapframe *tf)
 {
   if(tf->trapno == T_SYSCALL){
     if(myproc()->killed)
-      exit();
+      exit(myproc()->killed);
     myproc()->tf = tf;
     syscall();
     if(myproc()->killed)
-      exit();
+      exit(myproc()->killed);
     return;
   }
 
@@ -91,14 +96,14 @@ trap(struct trapframe *tf)
             "eip 0x%x addr 0x%x--kill proc\n",
             myproc()->pid, myproc()->name, tf->trapno,
             tf->err, cpuid(), tf->eip, rcr2());
-    myproc()->killed = 1;
+    myproc()->killed = tf->trapno + 1;
   }
 
   // Force process exit if it has been killed and is in user space.
   // (If it is still executing in the kernel, let it keep running
   // until it gets to the regular system call return.)
   if(myproc() && myproc()->killed && (tf->cs&3) == DPL_USER)
-    exit();
+    exit(myproc()->killed);
 
   // Force process to give up CPU on clock tick.
   // If interrupts were on while locks held, would need to check nlock.
@@ -108,5 +113,5 @@ trap(struct trapframe *tf)
 
   // Check if the process has been killed since we yielded
   if(myproc() && myproc()->killed && (tf->cs&3) == DPL_USER)
-    exit();
+    exit(myproc()->killed);
 }

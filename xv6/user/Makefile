@@ -1,6 +1,7 @@
 UPROGS=\
 	cat\
 	echo\
+	exitwait\
 	forktest\
 	grep\
 	init\

@@ -16,14 +16,27 @@ sys_fork(void)
 int
 sys_exit(void)
 {
-  exit();
+  int estado;
+
+  if(argint(0, &estado) < 0)
+    estado = 0;
+  exit((estado & 0xff) << 8);
   return 0;  // not reached
 }
 
 int
 sys_wait(void)
 {
-  return wait();
+  int addr;
+  int *estado;
+
+  if(argint(0, &addr) < 0)
+    return -1;
+  if(addr == 0)
+    return wait(NULL);
+  if(argptr(0, (void**)&estado, sizeof(*estado)) < 0)
+    return -1;
+  return wait(estado);
 }
 
 int
