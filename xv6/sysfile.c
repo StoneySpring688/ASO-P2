@@ -67,6 +67,43 @@ sys_dup(void)
 }
 
 int
+sys_dup2(void)
+{
+  struct file *f;
+  int oldfd, newfd;
+  struct proc *curproc = myproc();
+
+  // 1. Extraer los dos argumentos enteros de la pila de usuario
+  if(argint(0, &oldfd) < 0 || argint(1, &newfd) < 0)
+    return -1;
+
+  // 2. Validar que ambos descriptores están en el rango [0, NOFILE)
+  //    y que oldfd corresponde realmente a un fichero abierto
+  if(oldfd < 0 || oldfd >= NOFILE || newfd < 0 || newfd >= NOFILE)
+    return -1;
+  if((f = curproc->ofile[oldfd]) == 0)
+    return -1;
+
+  // 3. Caso POSIX: si oldfd == newfd (y oldfd es válido), no se cierra nada
+  //    y se devuelve directamente newfd
+  if(oldfd == newfd)
+    return newfd;
+
+  // 4. Si newfd ya estaba abierto, cerrarlo primero
+  if(curproc->ofile[newfd] != 0){
+    fileclose(curproc->ofile[newfd]);
+    curproc->ofile[newfd] = 0;
+  }
+
+  // 5. Hacer que newfd apunte al mismo struct file que oldfd
+  //    e incrementar su contador de referencias
+  curproc->ofile[newfd] = f;
+  filedup(f);
+
+  return newfd;
+}
+
+int
 sys_read(void)
 {
   struct file *f;

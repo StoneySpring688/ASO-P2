@@ -24,7 +24,9 @@ extern char* sbrk(int);
 extern int sleep(int);
 extern int uptime(void);
 
-int date(struct rtcdate *d); // ejercicio boletin 1
+    // ejercicios boletines
+int date(struct rtcdate *d);
+int dup2(int oldfd, int newfd);
 
 // ulib.c
 extern int stat(const char*, struct stat*);

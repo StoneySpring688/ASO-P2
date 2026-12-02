@@ -32,3 +32,4 @@ SYSCALL(uptime)
 
 // Ejercicios practicas
 SYSCALL(date)
+SYSCALL(dup2)

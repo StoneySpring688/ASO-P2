@@ -23,3 +23,4 @@
 
 // Ejercicios boletin
 #define SYS_date   22
+#define SYS_dup2   23
