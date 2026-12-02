@@ -6,6 +6,7 @@
 #include "memlayout.h"
 #include "mmu.h"
 #include "proc.h"
+#include "date.h"
 
 int
 sys_fork(void)
@@ -88,4 +89,20 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// ejercicios boletin
+
+int
+sys_date(void)
+{
+  struct rtcdate *d;
+
+  // Extrae el primer argumento (índice 0) y verifica que 'sizeof(*d)' bytes
+  // a partir de 'd' pertenecen a memoria válida de usuario.
+  if(argptr(0, (void*)&d, sizeof(*d)) < 0)
+    return -1;
+
+  cmostime(d);
+  return 0;
 }
