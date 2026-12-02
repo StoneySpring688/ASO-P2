@@ -313,7 +313,7 @@ wait(int *status)
       if(p->state == ZOMBIE){
         // Found one.
         pid = p->pid;
-        if(status != 0){
+        if(status != NULL){
           *status = p->status;
         }
         kfree(p->kstack);
@@ -323,6 +323,7 @@ wait(int *status)
         p->parent = 0;
         p->name[0] = 0;
         p->killed = 0;
+        p->status = 0;
         p->state = UNUSED;
         release(&ptable.lock);
         return pid;

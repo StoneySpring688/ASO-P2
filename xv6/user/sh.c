@@ -152,6 +152,7 @@ main(void)
 {
   static char buf[100];
   int fd;
+  int status;
 
   // Ensure that three file descriptors are open.
   while((fd = open("console", O_RDWR)) >= 0){
@@ -172,8 +173,6 @@ main(void)
     }
     if(fork1() == 0)
       runcmd(parsecmd(buf));
-    
-    int status;
     wait(&status);
     if(WIFEXITED(status))
       printf(1, "Output code: %d\n", WEXITSTATUS(status));

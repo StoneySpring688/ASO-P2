@@ -19,9 +19,8 @@ sys_exit(void)
 {
   int status;
 
-  if(argint(0, &status) < 0){
-    return -1;
-  }
+  if(argint(0, &status) < 0)
+    status = 0;
   exit((status & 0xff) << 8);
   return 0;  // not reached
 }
@@ -29,10 +28,15 @@ sys_exit(void)
 int
 sys_wait(void)
 {
+  int addr;
   int *status;
-  if(argptr(0, (void*)&status, sizeof(*status)) < 0){
+
+  if(argint(0, &addr) < 0)
     return -1;
-  }
+  if(addr == 0)
+    return wait(NULL);
+  if(argptr(0, (void**)&status, sizeof(*status)) < 0)
+    return -1;
   return wait(status);
 }
 

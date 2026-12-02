@@ -67,6 +67,5 @@ main(int argc, char *argv[])
     test3();
     break;
   }
-  
   exit (0);
 }
