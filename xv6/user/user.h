@@ -3,8 +3,8 @@ struct rtcdate;
 
 // system calls
 extern int fork(void);
-extern int exit(void) __attribute__((noreturn));
-extern int wait(void);
+extern int exit(int) __attribute__((noreturn));
+extern int wait(int*);
 extern int pipe(int*);
 extern int write(int, const void*, int);
 extern int read(int, void*, int);
@@ -25,8 +25,8 @@ extern int sleep(int);
 extern int uptime(void);
 
     // ejercicios boletines
-int date(struct rtcdate *d);
-int dup2(int oldfd, int newfd);
+extern int date(struct rtcdate *d);
+extern int dup2(int oldfd, int newfd);
 
 // ulib.c
 extern int stat(const char*, struct stat*);
@@ -41,3 +41,9 @@ extern void* memset(void*, int, uint);
 extern void* malloc(uint);
 extern void free(void*);
 extern int atoi(const char*);
+
+// Macros POSIX + xv6 para exit y wait
+#define WIFEXITED(status)   (((status) & 0x7f) == 0)
+#define WEXITSTATUS(status) (((status) & 0xff00) >> 8)
+#define WIFSIGNALED(status) (((status) & 0x7f) != 0)
+#define WEXITTRAP(status)   (((status) & 0x7f) - 1)
