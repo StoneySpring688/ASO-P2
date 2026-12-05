@@ -77,6 +77,23 @@ trap(struct trapframe *tf)
             cpuid(), tf->cs, tf->eip);
     lapiceoi();
     break;
+  case T_PGFLT:
+    char *mem;
+    uint va = rcr2(); // esta dir es la que ha provocado el fallo que se imprime en el default
+    
+    mem = kalloc();
+    if(mem == 0){
+      cprintf("lazy alloc out of memory\n");
+      myproc()->killed = 1;
+      break;
+    }
+    memset(mem, 0, PGSIZE);
+    if(mappages(myproc()->pgdir, (char*)PGROUNDDOWN(va), PGSIZE, V2P(mem), PTE_W|PTE_U) < 0){
+      cprintf("lazy alloc mappages failed\n");
+      kfree(mem);
+      myproc()->killed = 1;
+    }
+    break;
 
   //PAGEBREAK: 13
   default:
