@@ -17,6 +17,7 @@ UPROGS=\
 	date\
 	dup2test\
 	exitwait\
+	tsbrk2\
 
 # Try to infer the correct TOOLPREFIX if not set
 ifndef TOOLPREFIX

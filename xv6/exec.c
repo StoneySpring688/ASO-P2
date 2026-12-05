@@ -60,12 +60,25 @@ exec(char *path, char **argv)
   end_op();
   ip = 0;
 
+  // SIN MODIFICAR
   // Allocate two pages at the next page boundary.
   // Make the first inaccessible.  Use the second as the user stack.
+  // MODIFICADO
+  // Redondear sz al límite superior de página para obtener el tamaño
+  // total de código + datos alineado a página
   sz = PGROUNDUP(sz);
-  if((sz = allocuvm(pgdir, sz, sz + 2*PGSIZE)) == 0)
+  uint stackpages = sz / PGSIZE;
+  if(stackpages == 0)
+    stackpages = 1;
+
+  // Reservar 1 página + stackpages páginas de pila
+  if((sz = allocuvm(pgdir, sz, sz + (1 + stackpages) * PGSIZE)) == 0)
     goto bad;
-  clearpteu(pgdir, (char*)(sz - 2*PGSIZE));
+
+  // Marcar la primera página del bloque como inaccesible
+  clearpteu(pgdir, (char*)(sz - (1 + stackpages) * PGSIZE));
+
+  // El puntero de pila empieza en el extremo superior de las páginas reservadas
   sp = sz;
 
   // Push argument strings, prepare rest of stack in ustack.
