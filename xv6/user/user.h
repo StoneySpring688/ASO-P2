@@ -27,6 +27,8 @@ extern int uptime(void);
     // ejercicios boletines
 extern int date(struct rtcdate *d);
 extern int dup2(int oldfd, int newfd);
+extern int getprio(int pid);
+extern int setprio(int pid, unsigned int proc_prio);
 
 // ulib.c
 extern int stat(const char*, struct stat*);

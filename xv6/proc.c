@@ -10,6 +10,10 @@
 struct {
   struct spinlock lock;
   struct proc proc[NPROC];
+  struct {
+    struct proc *first;
+    struct proc *last;
+  } queue[MAXPRIO];
 } ptable;
 
 static struct proc *initproc;
@@ -20,10 +24,18 @@ extern void trapret(void);
 
 static void wakeup1(void *chan);
 
+// declaraciones de funciones auxiliares para la planficacion por colas de prioridad, (las declaro primero para no tener que moverlas al principio del fichero, que meda toc) :P
+static void enqueue(struct proc *p);
+static struct proc* dequeue(uint prio);
+
 void
 pinit(void)
 {
   initlock(&ptable.lock, "ptable");
+  for(int i = 0; i < MAXPRIO; i++){ // se inicializan las colas a 0, (NULL), al arrancar el nucleo
+    ptable.queue[i].first = NULL;
+    ptable.queue[i].last = NULL;
+  }
 }
 
 // Must be called with interrupts disabled
@@ -85,9 +97,12 @@ allocproc(void)
   release(&ptable.lock);
   return 0;
 
+  // se establece la prioridad normal y se pone el siguiente proceso a 0, (NULL)
 found:
   p->state = EMBRYO;
   p->pid = nextpid++;
+  p->prio = NORM_PRIO;
+  p->next = NULL;
 
   release(&ptable.lock);
 
@@ -149,6 +164,7 @@ userinit(void)
   acquire(&ptable.lock);
 
   p->state = RUNNABLE;
+  enqueue(p); // se encola el proceso tras cambiar el estado a runnable
 
   release(&ptable.lock);
 }
@@ -214,7 +230,11 @@ fork(void)
 
   acquire(&ptable.lock);
 
+
+  // se establece a la prioridad del padre, se pone el estado a runnable y se encola
+  np->prio = curproc->prio;
   np->state = RUNNABLE;
+  enqueue(np);
 
   release(&ptable.lock);
 
@@ -320,6 +340,67 @@ wait(int *status)
   }
 }
 
+// Inserta el proceso p al final de la cola correspondiente a su prioridad
+static void
+enqueue(struct proc *p)
+{
+  uint prio = p->prio;
+
+  p->next = 0;
+  if(ptable.queue[prio].first == 0){
+    // La cola estaba vacía
+    ptable.queue[prio].first = p;
+    ptable.queue[prio].last = p;
+  } else {
+    // Añadir al final de la lista enlazada
+    ptable.queue[prio].last->next = p;
+    ptable.queue[prio].last = p;
+  }
+}
+
+// Extrae y devuelve el primer proceso de la cola de prioridad 'prio' (0 si está vacía)
+static struct proc*
+dequeue(uint prio)
+{
+  struct proc *p = ptable.queue[prio].first;
+
+  if(p == 0)
+    return 0;
+
+  ptable.queue[prio].first = p->next;
+  if(ptable.queue[prio].first == 0)
+    ptable.queue[prio].last = 0;
+
+  p->next = 0;
+  return p;
+}
+
+// Elimina un proceso concreto 'target' de su cola (necesario para setprio)
+static void
+remove_from_queue(struct proc *target)
+{
+  uint prio = target->prio;
+  struct proc *curr = ptable.queue[prio].first;
+  struct proc *prev = 0;
+
+  while(curr != 0){
+    if(curr == target){
+      if(prev == 0)
+        ptable.queue[prio].first = curr->next;
+      else
+        prev->next = curr->next;
+
+      if(ptable.queue[prio].last == curr)
+        ptable.queue[prio].last = prev;
+
+      target->next = 0;
+      return;
+    }
+    prev = curr;
+    curr = curr->next;
+  }
+}
+
 //PAGEBREAK: 42
 // Per-CPU process scheduler.
 // Each CPU calls scheduler() after setting itself up.
@@ -328,6 +409,8 @@ wait(int *status)
 //  - swtch to start running that process
 //  - eventually that process transfers control
 //      via swtch back to the scheduler.
+// PLANIFICADOR ANTIGUO: ROUND ROBIN
+/*
 void
 scheduler(void)
 {
@@ -363,6 +446,96 @@ scheduler(void)
 
   }
 }
+*/
+
+// PLANIFICADOR NUEVO: COLAS DE PRIORIDAD
+void
+scheduler(void)
+{
+  struct proc *p;
+  struct cpu *c = mycpu();
+  c->proc = 0;
+  
+  for(;;){
+    // Enable interrupts on this processor.
+    sti();
+
+    acquire(&ptable.lock);
+    for(int prio = HIGHEST_PRIO; prio <= LOWEST_PRIO; prio++){
+      if((p = dequeue(prio)) != 0){
+        // Switch to chosen process.  It is the process's job
+        // to release ptable.lock and then reacquire it
+        // before jumping back to us.
+        c->proc = p;
+        switchuvm(p);
+        p->state = RUNNING;
+
+        swtch(&(c->scheduler), p->context);
+        switchkvm();
+
+        // Process is done running for now.
+        // It should have changed its p->state before coming back.
+        c->proc = 0;
+
+        // Volver a empezar desde la cola de prioridad 0 por si
+        // ha despertado algún proceso de mayor prioridad
+        break;
+      }
+    }
+    release(&ptable.lock);
+  }
+}
+
+int
+getprio(int pid)
+{
+  struct proc *p;
+  int prio = -1;
+
+  acquire(&ptable.lock);
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+    if(p->state != UNUSED && p->pid == pid){
+      prio = p->prio;
+      break;
+    }
+  }
+  release(&ptable.lock);
+
+  return prio;
+}
+
+int
+setprio(int pid, unsigned int proc_prio)
+{
+  struct proc *p;
+
+  // si pasan un negativo se convierte a un entero grande >= MAXPRIO y falla aqui.
+  if(proc_prio >= MAXPRIO)
+    return -1;
+
+  acquire(&ptable.lock);
+  for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
+    if(p->state != UNUSED && p->pid == pid){
+      if(p->prio != proc_prio){
+        if(p->state == RUNNABLE){
+          // El proceso esta actualmente en una cola, moverlo a la nueva cola
+          remove_from_queue(p);
+          p->prio = proc_prio;
+          enqueue(p);
+        } else {
+          // si esta RUNNING, SLEEPING o EMBRYO no está en ninguna cola, entrara en la cola nueva cuando pase a RUNNABLE
+          p->prio = proc_prio;
+        }
+      }
+      release(&ptable.lock);
+      return 0;
+    }
+  }
+  release(&ptable.lock);
+
+  return -1;
+}
+
 
 // Enter scheduler.  Must hold only ptable.lock
 // and have changed proc->state. Saves and restores
@@ -396,6 +569,7 @@ yield(void)
 {
   acquire(&ptable.lock);  //DOC: yieldlock
   myproc()->state = RUNNABLE;
+  enqueue(myproc()); // tras cambiar el estado por cesion voluntaria de la cpu, vuelve a encolarse
   sched();
   release(&ptable.lock);
 }
@@ -469,8 +643,10 @@ wakeup1(void *chan)
   struct proc *p;
 
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++)
-    if(p->state == SLEEPING && p->chan == chan)
+    if(p->state == SLEEPING && p->chan == chan){
       p->state = RUNNABLE;
+      enqueue(p); // cuando se despierta el proceso que esperaba en chan, se encola
+    }
 }
 
 // Wake up all processes sleeping on chan.
