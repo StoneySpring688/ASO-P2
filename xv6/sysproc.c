@@ -57,15 +57,22 @@ sys_sbrk(void)
 {
   int addr;
   int n;
+  struct proc *curproc = myproc();
 
   if(argint(0, &n) < 0)
     return -1;
-  addr = myproc()->sz;
-  myproc()->sz +=n;
-  /*
-  if(growproc(n) < 0)
-    return -1;
-  */
+
+  addr = curproc->sz;
+
+  if(n < 0){ // si se busca liberar memoria
+    if(growproc(n) < 0) // si falla la desasignacion
+      return -1;
+  }else{
+    if (addr + n >= KERNBASE || addr + n < addr) // no se entre al espacio de la pila del kernel o no se desborde por debajo
+      return -1;
+    curproc->sz += n;
+  }
+
   return addr;
 }
 
