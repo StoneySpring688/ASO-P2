@@ -24,7 +24,7 @@ extern void trapret(void);
 
 static void wakeup1(void *chan);
 
-// declaraciones de funciones auxiliares para la planficacion por colas de prioridad, (las declaro primero para no tener que moverlas al principio del fichero, que meda toc) :P
+// Funciones auxiliares para la planificación por colas de prioridad
 static void enqueue(struct proc *p);
 static struct proc* dequeue(uint prio);
 
@@ -313,7 +313,8 @@ wait(int *status)
       if(p->state == ZOMBIE){
         // Found one.
         pid = p->pid;
-        if(status != 0){
+        // si el padre proporcionó un puntero válido, copiar el estado de salida del hijo
+        if(status != NULL){
           *status = p->status;
         }
         kfree(p->kstack);
@@ -323,6 +324,7 @@ wait(int *status)
         p->parent = 0;
         p->name[0] = 0;
         p->killed = 0;
+        p->status = 0; // limpiar el estado de salida al liberar la entrada
         p->state = UNUSED;
         release(&ptable.lock);
         return pid;
@@ -409,46 +411,7 @@ remove_from_queue(struct proc *target)
 //  - swtch to start running that process
 //  - eventually that process transfers control
 //      via swtch back to the scheduler.
-// PLANIFICADOR ANTIGUO: ROUND ROBIN
-/*
-void
-scheduler(void)
-{
-  struct proc *p;
-  struct cpu *c = mycpu();
-  c->proc = 0;
-
-  for(;;){
-    // Enable interrupts on this processor.
-    sti();
-
-    // Loop over process table looking for process to run.
-    acquire(&ptable.lock);
-    for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
-      if(p->state != RUNNABLE)
-        continue;
-
-      // Switch to chosen process.  It is the process's job
-      // to release ptable.lock and then reacquire it
-      // before jumping back to us.
-      c->proc = p;
-      switchuvm(p);
-      p->state = RUNNING;
-
-      swtch(&(c->scheduler), p->context);
-      switchkvm();
-
-      // Process is done running for now.
-      // It should have changed its p->state before coming back.
-      c->proc = 0;
-    }
-    release(&ptable.lock);
-
-  }
-}
-*/
-
-// PLANIFICADOR NUEVO: COLAS DE PRIORIDAD
+// Planificador por colas de prioridad (Round-Robin dentro de cada nivel)
 void
 scheduler(void)
 {
@@ -671,8 +634,10 @@ kill(int pid)
     if(p->pid == pid){
       p->killed = 1;
       // Wake process from sleep if necessary.
-      if(p->state == SLEEPING)
+      if(p->state == SLEEPING){
         p->state = RUNNABLE;
+        enqueue(p);
+      }
       release(&ptable.lock);
       return 0;
     }

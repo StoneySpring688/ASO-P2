@@ -108,16 +108,18 @@ runcmd(struct cmd *cmd)
     if(pipe(p) < 0)
       panic("pipe");
     if(fork1() == 0){
-      close(1);
-      dup2(p[1],1);
+      if(dup2(p[1], 1) < 0)
+        panic("dup2");
       close(p[0]);
-      close(p[1]);
+      if(p[1] != 1)
+        close(p[1]);
       runcmd(pcmd->left);
     }
     if(fork1() == 0){
-      close(0);
-      dup2(p[0],0);
-      close(p[0]);
+      if(dup2(p[0], 0) < 0)
+        panic("dup2");
+      if(p[0] != 0)
+        close(p[0]);
       close(p[1]);
       runcmd(pcmd->right);
     }
@@ -152,6 +154,7 @@ main(void)
 {
   static char buf[100];
   int fd;
+  int status;
 
   // Ensure that three file descriptors are open.
   while((fd = open("console", O_RDWR)) >= 0){
@@ -172,13 +175,13 @@ main(void)
     }
     if(fork1() == 0)
       runcmd(parsecmd(buf));
-    
-    int status;
-    wait(&status);
-    if(WIFEXITED(status))
-      printf(1, "Output code: %d\n", WEXITSTATUS(status));
-    else if(WIFSIGNALED(status))
-      printf(1, "Output code: %d\n", WEXITTRAP(status));
+    // esperar al proceso hijo y mostrar su codigo de salida o el número de trap
+    if(wait(&status) >= 0){
+      if(WIFEXITED(status))
+        printf(1, "Output code: %d\n", WEXITSTATUS(status));
+      else if(WIFSIGNALED(status))
+        printf(1, "Output code: %d\n", WEXITTRAP(status));
+    }
   }
   exit(0);
 }

@@ -1,3 +1,8 @@
+/*
+ * Alberto Zapata Mira, 54633511R, Ángel Luis Perales
+ * Eva María López Medina, 21061273N, Germán Vicente Tomás
+ */
+
 #include "types.h"
 #include "defs.h"
 #include "param.h"
@@ -13,6 +18,56 @@ struct gatedesc idt[256];
 extern uint vectors[];  // in vectors.S: array of 256 entry pointers
 struct spinlock tickslock;
 uint ticks;
+
+// Bits del codigo de error de fallo de pagina (x86) y mascara de salida
+#define FEC_PR          0x1 // fallo por violacion de proteccion (pagina presente)
+#define FEC_U           0x4 // fallo ocurrido en modo usuario
+#define FEC_RSVD        0x8 // bits reservados activos en la tabla de paginas
+#define FEC_IF          0x10 // fallo al buscar una instruccion
+#define EXIT_TRAP_MASK  0x7f // mascara para los 7 bits bajos
+
+// Gestiona un fallo de pagina de reserva bajo demanda (devuelve 0 si se resuelve)
+static int
+handle_pgflt(struct trapframe *tf)
+{
+  struct proc *curproc = myproc();
+  uint va = rcr2();
+  char *mem;
+
+  if(curproc == 0)
+    return -1;
+  // Solo resolver si la pagina no esta presente y sin error de bits reservados
+  if((tf->err & (FEC_PR | FEC_RSVD)) != 0)
+    return -1;
+  // En modo nucleo, no resolver fallos al buscar instrucciones
+  if((tf->err & FEC_U) == 0 && (tf->err & FEC_IF) != 0)
+    return -1;
+  // La direccion debe estar dentro del espacio valido del proceso (sin pagina 0)
+  if(va < PGSIZE || va >= curproc->sz)
+    return -1;
+
+  mem = kalloc();
+  if(mem == 0){
+    cprintf("lazy alloc out of memory\n");
+    if((tf->cs & 3) == DPL_USER){
+      curproc->killed = tf->trapno + 1;
+      return 0;
+    }
+    return -1;
+  }
+  memset(mem, 0, PGSIZE);
+  if(mappages(curproc->pgdir, (char*)PGROUNDDOWN(va), PGSIZE,
+              V2P(mem), PTE_W|PTE_U) < 0){
+    cprintf("lazy alloc mappages failed\n");
+    kfree(mem);
+    if((tf->cs & 3) == DPL_USER){
+      curproc->killed = tf->trapno + 1;
+      return 0;
+    }
+    return -1;
+  }
+  return 0;
+}
 
 void
 tvinit(void)
@@ -37,12 +92,13 @@ void
 trap(struct trapframe *tf)
 {
   if(tf->trapno == T_SYSCALL){
+    // Terminar pasando el codigo de trap/kill en los 7 bits bajos
     if(myproc()->killed)
-      exit((tf->trapno + 1) & 0x7f);
+      exit(myproc()->killed & EXIT_TRAP_MASK);
     myproc()->tf = tf;
     syscall();
     if(myproc()->killed)
-      exit((tf->trapno + 1) & 0x7f);
+      exit(myproc()->killed & EXIT_TRAP_MASK);
     return;
   }
 
@@ -78,25 +134,9 @@ trap(struct trapframe *tf)
     lapiceoi();
     break;
   case T_PGFLT:
-    struct proc *curproc = myproc();
-    uint va = rcr2(); // esta dir es la que ha provocado el fallo que se imprime en el default
-    
-    // solo se tiene que resolver el fallo de pagina si hay un proceso, la pagina no esta presente, la pagina no es 0 y la pagina esta dentro del tamaño del proceso
-    if(curproc != 0 && (tf->err & 1) == 0 && va >= PGSIZE && va < curproc->sz){
-      char *mem = kalloc();
-      if(mem == 0){
-        cprintf("lazy alloc out of memory\n");
-        myproc()->killed = 1;
-        break;
-      }
-      memset(mem, 0, PGSIZE);
-      if(mappages(myproc()->pgdir, (char*)PGROUNDDOWN(va), PGSIZE, V2P(mem), PTE_W|PTE_U) < 0){
-        cprintf("lazy alloc mappages failed\n");
-        kfree(mem);
-        myproc()->killed = 1;
-      }
+    if(handle_pgflt(tf) == 0)
       break;
-    }
+    // Si no corresponde a reserva bajo demanda, continuar al tratamiento por defecto
 
   //PAGEBREAK: 13
   default:
@@ -111,14 +151,15 @@ trap(struct trapframe *tf)
             "eip 0x%x addr 0x%x--kill proc\n",
             myproc()->pid, myproc()->name, tf->trapno,
             tf->err, cpuid(), tf->eip, rcr2());
-    myproc()->killed = 1;
+    // Guardar trapno + 1 para distinguirlo de salida normal (0) y extraerlo con WEXITTRAP
+    myproc()->killed = tf->trapno + 1;
   }
 
   // Force process exit if it has been killed and is in user space.
   // (If it is still executing in the kernel, let it keep running
   // until it gets to the regular system call return.)
   if(myproc() && myproc()->killed && (tf->cs&3) == DPL_USER)
-    exit((tf->trapno + 1) & 0x7f);
+    exit(myproc()->killed & EXIT_TRAP_MASK); // terminar con el motivo en los 7 bits bajos (WIFSIGNALED)
 
   // Force process to give up CPU on clock tick.
   // If interrupts were on while locks held, would need to check nlock.
@@ -128,5 +169,5 @@ trap(struct trapframe *tf)
 
   // Check if the process has been killed since we yielded
   if(myproc() && myproc()->killed && (tf->cs&3) == DPL_USER)
-    exit((tf->trapno + 1) & 0x7f);
+    exit(myproc()->killed & EXIT_TRAP_MASK);
 }

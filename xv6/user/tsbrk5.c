@@ -32,8 +32,9 @@ void test3()
 int
 main(int argc, char *argv[])
 {
-  int num = 1;
-  num = atoi(argv[1]);
+  int num = 0;
+  if (argc > 1)
+    num = atoi(argv[1]);
 
   switch (num)
   {
@@ -67,6 +68,5 @@ main(int argc, char *argv[])
     test3();
     break;
   }
-  
   exit (0);
 }

@@ -324,11 +324,10 @@ copyuvm(pde_t *pgdir, uint sz)
   if((d = setupkvm()) == 0)
     return 0;
   for(i = 0; i < sz; i += PGSIZE){
+    // Omitir paginas aun no reservadas (reserva bajo demanda)
     if((pte = walkpgdir(pgdir, (void *) i, 0)) == 0)
-      //panic("copyuvm: pte should exist");
       continue;
     if(!(*pte & PTE_P))
-      //panic("copyuvm: page not present");
       continue;
     pa = PTE_ADDR(*pte);
     flags = PTE_FLAGS(*pte);
