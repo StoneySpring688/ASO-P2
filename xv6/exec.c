@@ -7,6 +7,8 @@
 #include "x86.h"
 #include "elf.h"
 
+#define GUARD_PAGES 1
+
 int
 exec(char *path, char **argv)
 {
@@ -60,25 +62,15 @@ exec(char *path, char **argv)
   end_op();
   ip = 0;
 
-  // SIN MODIFICAR
-  // Allocate two pages at the next page boundary.
-  // Make the first inaccessible.  Use the second as the user stack.
-  // MODIFICADO
-  // Redondear sz al límite superior de página para obtener el tamaño
-  // total de código + datos alineado a página
+  // Allocate a guard page plus as many user stack pages as code+data pages.
   sz = PGROUNDUP(sz);
   uint stackpages = sz / PGSIZE;
   if(stackpages == 0)
     stackpages = 1;
 
-  // Reservar 1 página + stackpages páginas de pila
-  if((sz = allocuvm(pgdir, sz, sz + (1 + stackpages) * PGSIZE)) == 0)
+  if((sz = allocuvm(pgdir, sz, sz + (GUARD_PAGES + stackpages) * PGSIZE)) == 0)
     goto bad;
-
-  // Marcar la primera página del bloque como inaccesible
-  clearpteu(pgdir, (char*)(sz - (1 + stackpages) * PGSIZE));
-
-  // El puntero de pila empieza en el extremo superior de las páginas reservadas
+  clearpteu(pgdir, (char*)(sz - (GUARD_PAGES + stackpages) * PGSIZE));
   sp = sz;
 
   // Push argument strings, prepare rest of stack in ustack.

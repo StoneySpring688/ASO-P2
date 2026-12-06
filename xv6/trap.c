@@ -19,6 +19,57 @@ extern uint vectors[];  // in vectors.S: array of 256 entry pointers
 struct spinlock tickslock;
 uint ticks;
 
+// Page fault error code bits (x86) and exit trap mask
+#define FEC_PR          0x1   // Page fault caused by protection violation
+#define FEC_U           0x4   // Page fault occurred in user mode
+#define FEC_RSVD        0x8   // Page fault caused by reserved bit violation
+#define FEC_IF          0x10  // Page fault caused by instruction fetch
+#define EXIT_TRAP_MASK  0x7f
+
+// Handle a lazy-allocation page fault.
+// Returns 0 if handled, -1 if the fault must follow the default trap path.
+static int
+handle_pgflt(struct trapframe *tf)
+{
+  struct proc *curproc = myproc();
+  uint va = rcr2();
+  char *mem;
+
+  if(curproc == 0)
+    return -1;
+  // Must be a non-present page without reserved-bit errors
+  if((tf->err & (FEC_PR | FEC_RSVD)) != 0)
+    return -1;
+  // In kernel mode, never resolve instruction fetches from user heap
+  if((tf->err & FEC_U) == 0 && (tf->err & FEC_IF) != 0)
+    return -1;
+  // Address must be within the valid user address range (excluding page 0)
+  if(va < PGSIZE || va >= curproc->sz)
+    return -1;
+
+  mem = kalloc();
+  if(mem == 0){
+    cprintf("lazy alloc out of memory\n");
+    if((tf->cs & 3) == DPL_USER){
+      curproc->killed = tf->trapno + 1;
+      return 0;
+    }
+    return -1;
+  }
+  memset(mem, 0, PGSIZE);
+  if(mappages(curproc->pgdir, (char*)PGROUNDDOWN(va), PGSIZE,
+              V2P(mem), PTE_W|PTE_U) < 0){
+    cprintf("lazy alloc mappages failed\n");
+    kfree(mem);
+    if((tf->cs & 3) == DPL_USER){
+      curproc->killed = tf->trapno + 1;
+      return 0;
+    }
+    return -1;
+  }
+  return 0;
+}
+
 void
 tvinit(void)
 {
@@ -43,11 +94,11 @@ trap(struct trapframe *tf)
 {
   if(tf->trapno == T_SYSCALL){
     if(myproc()->killed)
-      exit(myproc()->killed & 0x7f);
+      exit(myproc()->killed & EXIT_TRAP_MASK);
     myproc()->tf = tf;
     syscall();
     if(myproc()->killed)
-      exit(myproc()->killed & 0x7f);
+      exit(myproc()->killed & EXIT_TRAP_MASK);
     return;
   }
 
@@ -83,25 +134,9 @@ trap(struct trapframe *tf)
     lapiceoi();
     break;
   case T_PGFLT:
-    struct proc *curproc = myproc();
-    uint va = rcr2(); // esta dir es la que ha provocado el fallo que se imprime en el default
-    
-    // solo se tiene que resolver el fallo de pagina si hay un proceso, la pagina no esta presente, la pagina no es 0 y la pagina esta dentro del tamaño del proceso
-    if(curproc != 0 && (tf->err & 1) == 0 && va >= PGSIZE && va < curproc->sz){
-      char *mem = kalloc();
-      if(mem == 0){
-        cprintf("lazy alloc out of memory\n");
-        myproc()->killed = 1;
-        break;
-      }
-      memset(mem, 0, PGSIZE);
-      if(mappages(myproc()->pgdir, (char*)PGROUNDDOWN(va), PGSIZE, V2P(mem), PTE_W|PTE_U) < 0){
-        cprintf("lazy alloc mappages failed\n");
-        kfree(mem);
-        myproc()->killed = 1;
-      }
+    if(handle_pgflt(tf) == 0)
       break;
-    }
+    // Fall through to default trap handling if not a valid lazy-alloc fault.
 
   //PAGEBREAK: 13
   default:
@@ -123,7 +158,7 @@ trap(struct trapframe *tf)
   // (If it is still executing in the kernel, let it keep running
   // until it gets to the regular system call return.)
   if(myproc() && myproc()->killed && (tf->cs&3) == DPL_USER)
-    exit(myproc()->killed & 0x7f);
+    exit(myproc()->killed & EXIT_TRAP_MASK);
 
   // Force process to give up CPU on clock tick.
   // If interrupts were on while locks held, would need to check nlock.
@@ -133,5 +168,5 @@ trap(struct trapframe *tf)
 
   // Check if the process has been killed since we yielded
   if(myproc() && myproc()->killed && (tf->cs&3) == DPL_USER)
-    exit(myproc()->killed & 0x7f);
+    exit(myproc()->killed & EXIT_TRAP_MASK);
 }

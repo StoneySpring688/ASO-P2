@@ -3,7 +3,7 @@ struct rtcdate;
 
 // system calls
 extern int fork(void);
-extern int exit(int) __attribute__((noreturn));
+extern void exit(int) __attribute__((noreturn));
 extern int wait(int*);
 extern int pipe(int*);
 extern int write(int, const void*, int);
@@ -24,7 +24,7 @@ extern char* sbrk(int);
 extern int sleep(int);
 extern int uptime(void);
 
-    // ejercicios boletines
+// ejercicios boletines
 extern int date(struct rtcdate *d);
 extern int dup2(int oldfd, int newfd);
 extern int getprio(int pid);
