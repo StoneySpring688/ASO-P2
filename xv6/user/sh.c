@@ -175,6 +175,7 @@ main(void)
     }
     if(fork1() == 0)
       runcmd(parsecmd(buf));
+    // esperar al proceso hijo y mostrar su codigo de salida o el número de trap
     if(wait(&status) >= 0){
       if(WIFEXITED(status))
         printf(1, "Output code: %d\n", WEXITSTATUS(status));

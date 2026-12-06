@@ -7,6 +7,7 @@
 #include "mmu.h"
 #include "proc.h"
 
+// Constantes para codificar el codigo de salida en los bits 8 al 15
 #define EXIT_STATUS_MASK  0xff
 #define EXIT_STATUS_SHIFT 8
 
@@ -21,8 +22,10 @@ sys_exit(void)
 {
   int status;
 
+  // Extraer el codigo de salida; si falla, terminar con 0
   if(argint(0, &status) < 0)
     status = 0;
+  // Desplazar el valor de salida a los bits 8 al 15
   exit((status & EXIT_STATUS_MASK) << EXIT_STATUS_SHIFT);
   return 0;  // not reached
 }
@@ -33,10 +36,12 @@ sys_wait(void)
   int addr;
   int *status;
 
+  // Si el argumento es NULL (0), no se valida con argptr y se ignora el estado
   if(argint(0, &addr) < 0)
     return -1;
   if(addr == 0)
     return wait(NULL);
+  // Comprobar que el puntero de estado apunta a memoria válida de usuario
   if(argptr(0, (void**)&status, sizeof(*status)) < 0)
     return -1;
   return wait(status);

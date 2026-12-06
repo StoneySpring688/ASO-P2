@@ -313,6 +313,7 @@ wait(int *status)
       if(p->state == ZOMBIE){
         // Found one.
         pid = p->pid;
+        // si el padre proporcionó un puntero válido, copiar el estado de salida del hijo
         if(status != NULL){
           *status = p->status;
         }
@@ -323,7 +324,7 @@ wait(int *status)
         p->parent = 0;
         p->name[0] = 0;
         p->killed = 0;
-        p->status = 0;
+        p->status = 0; // limpiar el estado de salida al liberar la entrada
         p->state = UNUSED;
         release(&ptable.lock);
         return pid;
@@ -403,13 +404,14 @@ remove_from_queue(struct proc *target)
 }
 
 //PAGEBREAK: 42
-// Per-CPU process scheduler (priority queues with Round-Robin per level).
+// Per-CPU process scheduler.
 // Each CPU calls scheduler() after setting itself up.
 // Scheduler never returns.  It loops, doing:
 //  - choose a process to run
 //  - swtch to start running that process
 //  - eventually that process transfers control
 //      via swtch back to the scheduler.
+// Planificador por colas de prioridad (Round-Robin dentro de cada nivel)
 void
 scheduler(void)
 {

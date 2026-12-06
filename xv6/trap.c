@@ -19,15 +19,14 @@ extern uint vectors[];  // in vectors.S: array of 256 entry pointers
 struct spinlock tickslock;
 uint ticks;
 
-// Page fault error code bits (x86) and exit trap mask
-#define FEC_PR          0x1   // Page fault caused by protection violation
-#define FEC_U           0x4   // Page fault occurred in user mode
-#define FEC_RSVD        0x8   // Page fault caused by reserved bit violation
-#define FEC_IF          0x10  // Page fault caused by instruction fetch
-#define EXIT_TRAP_MASK  0x7f
+// Bits del codigo de error de fallo de pagina (x86) y mascara de salida
+#define FEC_PR          0x1 // fallo por violacion de proteccion (pagina presente)
+#define FEC_U           0x4 // fallo ocurrido en modo usuario
+#define FEC_RSVD        0x8 // bits reservados activos en la tabla de paginas
+#define FEC_IF          0x10 // fallo al buscar una instruccion
+#define EXIT_TRAP_MASK  0x7f // mascara para los 7 bits bajos
 
-// Handle a lazy-allocation page fault.
-// Returns 0 if handled, -1 if the fault must follow the default trap path.
+// Gestiona un fallo de pagina de reserva bajo demanda (devuelve 0 si se resuelve)
 static int
 handle_pgflt(struct trapframe *tf)
 {
@@ -37,13 +36,13 @@ handle_pgflt(struct trapframe *tf)
 
   if(curproc == 0)
     return -1;
-  // Must be a non-present page without reserved-bit errors
+  // Solo resolver si la pagina no esta presente y sin error de bits reservados
   if((tf->err & (FEC_PR | FEC_RSVD)) != 0)
     return -1;
-  // In kernel mode, never resolve instruction fetches from user heap
+  // En modo nucleo, no resolver fallos al buscar instrucciones
   if((tf->err & FEC_U) == 0 && (tf->err & FEC_IF) != 0)
     return -1;
-  // Address must be within the valid user address range (excluding page 0)
+  // La direccion debe estar dentro del espacio valido del proceso (sin pagina 0)
   if(va < PGSIZE || va >= curproc->sz)
     return -1;
 
@@ -93,6 +92,7 @@ void
 trap(struct trapframe *tf)
 {
   if(tf->trapno == T_SYSCALL){
+    // Terminar pasando el codigo de trap/kill en los 7 bits bajos
     if(myproc()->killed)
       exit(myproc()->killed & EXIT_TRAP_MASK);
     myproc()->tf = tf;
@@ -136,7 +136,7 @@ trap(struct trapframe *tf)
   case T_PGFLT:
     if(handle_pgflt(tf) == 0)
       break;
-    // Fall through to default trap handling if not a valid lazy-alloc fault.
+    // Si no corresponde a reserva bajo demanda, continuar al tratamiento por defecto
 
   //PAGEBREAK: 13
   default:
@@ -151,6 +151,7 @@ trap(struct trapframe *tf)
             "eip 0x%x addr 0x%x--kill proc\n",
             myproc()->pid, myproc()->name, tf->trapno,
             tf->err, cpuid(), tf->eip, rcr2());
+    // Guardar trapno + 1 para distinguirlo de salida normal (0) y extraerlo con WEXITTRAP
     myproc()->killed = tf->trapno + 1;
   }
 
@@ -158,7 +159,7 @@ trap(struct trapframe *tf)
   // (If it is still executing in the kernel, let it keep running
   // until it gets to the regular system call return.)
   if(myproc() && myproc()->killed && (tf->cs&3) == DPL_USER)
-    exit(myproc()->killed & EXIT_TRAP_MASK);
+    exit(myproc()->killed & EXIT_TRAP_MASK); // terminar con el motivo en los 7 bits bajos (WIFSIGNALED)
 
   // Force process to give up CPU on clock tick.
   // If interrupts were on while locks held, would need to check nlock.

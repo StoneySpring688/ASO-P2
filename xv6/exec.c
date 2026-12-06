@@ -62,7 +62,7 @@ exec(char *path, char **argv)
   end_op();
   ip = 0;
 
-  // Allocate a guard page plus as many user stack pages as code+data pages.
+  // Reservar una pagina de guarda y tantas paginas de pila como de codigo y datos
   sz = PGROUNDUP(sz);
   uint stackpages = sz / PGSIZE;
   if(stackpages == 0)
